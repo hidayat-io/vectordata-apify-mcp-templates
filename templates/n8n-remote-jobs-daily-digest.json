@@ -1,0 +1,136 @@
+{
+  "name": "VectorData Studio: Daily Remote Jobs Digest to Slack",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "id": "rjobs-daily-trigger",
+      "name": "Daily 08:30 Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/vectordata-studio~remote-jobs-aggregator-scraper/run-sync-get-dataset-items?maxTotalChargeUsd=1.0",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.APIFY_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ queries: [\"typescript\", \"python\"], sources: [\"remotive\", \"arbeitnow\"], maxJobsPerQuery: 15 }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "rjobs-fetch-http",
+      "name": "Fetch Remote Jobs (Actor #21)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-rjobs-ok",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "ok",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "rjobs-filter-if",
+      "name": "Filter Valid Jobs",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [740, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const jobs = $input.all().map((i) => i.json).slice(0, 10);\nif (jobs.length === 0) return [];\nconst lines = jobs.map((j, idx) => `${idx + 1}. <${j.url}|${j.jobHeadline}> — *${j.companyName || 'Company'}* (${j.location || 'Remote'} | ${j.source})`);\nreturn [{ json: { count: jobs.length, digestText: `*Daily Remote Tech Jobs (${jobs.length} roles)*\\n` + lines.join('\\n') } }];"
+      },
+      "id": "rjobs-format-digest",
+      "name": "Format Top-10 Jobs Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1000, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.digestText }) }}",
+        "options": {}
+      },
+      "id": "rjobs-slack-post",
+      "name": "Post Jobs Digest to Slack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1260, 220]
+    }
+  ],
+  "connections": {
+    "Daily 08:30 Schedule": {
+      "main": [[{ "node": "Fetch Remote Jobs (Actor #21)", "type": "main", "index": 0 }]]
+    },
+    "Fetch Remote Jobs (Actor #21)": {
+      "main": [[{ "node": "Filter Valid Jobs", "type": "main", "index": 0 }]]
+    },
+    "Filter Valid Jobs": {
+      "main": [[{ "node": "Format Top-10 Jobs Digest", "type": "main", "index": 0 }], []]
+    },
+    "Format Top-10 Jobs Digest": {
+      "main": [[{ "node": "Post Jobs Digest to Slack", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [{ "name": "vectordata-studio" }, { "name": "remote-jobs" }]
+}

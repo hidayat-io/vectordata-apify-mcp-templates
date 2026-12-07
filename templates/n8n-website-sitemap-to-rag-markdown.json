@@ -1,0 +1,128 @@
+{
+  "name": "VectorData Studio: Website Sitemap to RAG Markdown Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtHour": 3
+            }
+          ]
+        }
+      },
+      "id": "rag-weekly-trigger",
+      "name": "Weekly Re-Index Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/vectordata-studio~website-to-llm-markdown-crawler/run-sync-get-dataset-items?maxTotalChargeUsd=2.0",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.APIFY_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ startUrls: [\"https://example.com\"], discoverSitemap: true, maxPages: 25, stripNavigation: true }) }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "rag-crawl-http",
+      "name": "Crawl Sitemap to Markdown (Actor #15)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-rag-ok",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "ok",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-rag-words",
+              "leftValue": "={{ $json.wordCount }}",
+              "rightValue": 50,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "rag-filter-if",
+      "name": "Filter Non-Empty Pages (>= 50 Words)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [740, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const chunks = [];\nconst maxLen = 1500;\nfor (const item of $input.all()) {\n  const doc = item.json;\n  const text = String(doc.markdown || '');\n  for (let i = 0, idx = 0; i < text.length; i += maxLen, idx += 1) {\n    chunks.push({\n      json: {\n        url: doc.url,\n        domain: doc.domain,\n        pageTitle: doc.pageTitle,\n        contentHash: doc.contentHash,\n        chunkIndex: idx,\n        chunkText: text.slice(i, i + maxLen)\n      }\n    });\n  }\n}\nreturn chunks;"
+      },
+      "id": "rag-chunk-code",
+      "name": "Chunk Markdown for Embeddings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1000, 220]
+    },
+    {
+      "parameters": {},
+      "id": "rag-vector-upsert",
+      "name": "Upsert Chunks to Vector DB (Qdrant / Pinecone)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1260, 220]
+    }
+  ],
+  "connections": {
+    "Weekly Re-Index Schedule": {
+      "main": [[{ "node": "Crawl Sitemap to Markdown (Actor #15)", "type": "main", "index": 0 }]]
+    },
+    "Crawl Sitemap to Markdown (Actor #15)": {
+      "main": [[{ "node": "Filter Non-Empty Pages (>= 50 Words)", "type": "main", "index": 0 }]]
+    },
+    "Filter Non-Empty Pages (>= 50 Words)": {
+      "main": [[{ "node": "Chunk Markdown for Embeddings", "type": "main", "index": 0 }], []]
+    },
+    "Chunk Markdown for Embeddings": {
+      "main": [[{ "node": "Upsert Chunks to Vector DB (Qdrant / Pinecone)", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [{ "name": "vectordata-studio" }, { "name": "rag-markdown" }]
+}

@@ -1,0 +1,198 @@
+{
+  "name": "VectorData Studio: B2B Website Tech Stack + Email Deliverability Filter",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "b2b-manual-trigger",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "target-urls",
+              "name": "urls",
+              "value": "={{ [\"https://linear.app\", \"https://stripe.com\", \"https://vercel.com\"] }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b2b-set-targets",
+      "name": "Set Prospect URLs",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/vectordata-studio~website-tech-stack-contact-enricher/run-sync-get-dataset-items?maxTotalChargeUsd=2.0",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.APIFY_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ urls: $json.urls, checkContactPage: true, maxConcurrency: 5 }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "b2b-enricher-http",
+      "name": "Enrich Tech Stack & Contacts (Actor #9)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const enriched = $input.all().map((item) => item.json).filter((r) => r.status === 'ok' && r.domain);\nconst domains = [...new Set(enriched.map((r) => r.domain))];\nif (domains.length === 0) return [];\nreturn [{ json: { domains, enrichedByDomain: Object.fromEntries(enriched.map((r) => [r.domain, r])) } }];"
+      },
+      "id": "b2b-collect-domains",
+      "name": "Collect Valid Domains",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [920, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/vectordata-studio~b2b-email-deliverability-auditor/run-sync-get-dataset-items?maxTotalChargeUsd=2.0",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.APIFY_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ domains: $json.domains, maxConcurrency: 10 }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "b2b-deliverability-http",
+      "name": "Audit Email Deliverability (Actor #3)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1160, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const lookup = $('Collect Valid Domains').first().json.enrichedByDomain || {};\nreturn $input.all().map((item) => {\n  const audit = item.json;\n  const enriched = lookup[audit.domain] || {};\n  return {\n    json: {\n      domain: audit.domain,\n      status: audit.status,\n      emails: enriched.emails || [],\n      techStack: enriched.techStack?.all || [],\n      isHiring: Boolean(enriched.isHiring),\n      emailProvider: audit.emailProvider,\n      deliverabilityScore: audit.deliverabilityScore ?? 0,\n      spoofingRisk: audit.spoofingRisk,\n      dmarcPolicy: audit.dmarcPolicy,\n      outreachHook: audit.outreachHook\n    }\n  };\n});"
+      },
+      "id": "b2b-merge-records",
+      "name": "Merge Enrichment + DNS Audit",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1400, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-score",
+              "leftValue": "={{ $json.deliverabilityScore }}",
+              "rightValue": 70,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            },
+            {
+              "id": "cond-emails",
+              "leftValue": "={{ $json.emails.length }}",
+              "rightValue": 1,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b2b-outreach-if",
+      "name": "Filter Safe Outreach Leads",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1640, 300]
+    },
+    {
+      "parameters": {},
+      "id": "b2b-crm-ready",
+      "name": "Send to Outbound CRM",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1880, 200]
+    },
+    {
+      "parameters": {},
+      "id": "b2b-deliverability-pitch",
+      "name": "Route to Deliverability Pitch",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1880, 400]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [[{ "node": "Set Prospect URLs", "type": "main", "index": 0 }]]
+    },
+    "Set Prospect URLs": {
+      "main": [[{ "node": "Enrich Tech Stack & Contacts (Actor #9)", "type": "main", "index": 0 }]]
+    },
+    "Enrich Tech Stack & Contacts (Actor #9)": {
+      "main": [[{ "node": "Collect Valid Domains", "type": "main", "index": 0 }]]
+    },
+    "Collect Valid Domains": {
+      "main": [[{ "node": "Audit Email Deliverability (Actor #3)", "type": "main", "index": 0 }]]
+    },
+    "Audit Email Deliverability (Actor #3)": {
+      "main": [[{ "node": "Merge Enrichment + DNS Audit", "type": "main", "index": 0 }]]
+    },
+    "Merge Enrichment + DNS Audit": {
+      "main": [[{ "node": "Filter Safe Outreach Leads", "type": "main", "index": 0 }]]
+    },
+    "Filter Safe Outreach Leads": {
+      "main": [
+        [{ "node": "Send to Outbound CRM", "type": "main", "index": 0 }],
+        [{ "node": "Route to Deliverability Pitch", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [{ "name": "vectordata-studio" }, { "name": "b2b-enrichment" }]
+}

@@ -1,0 +1,139 @@
+{
+  "name": "VectorData Studio: Podcast Guest Outreach Lead Pipeline",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "podcast-manual-trigger",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "podcast-terms",
+              "name": "searchTerms",
+              "value": "={{ [\"b2b saas\", \"ai founders\"] }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "podcast-set-terms",
+      "name": "Set Niche Keywords",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/vectordata-studio~podcast-directory-lead-scraper/run-sync-get-dataset-items?maxTotalChargeUsd=2.0",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.APIFY_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ searchTerms: $json.searchTerms, country: \"us\", maxPodcastsPerTerm: 20, fetchRssLeads: true }) }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "podcast-scrape-http",
+      "name": "Extract Podcast Host Leads (Actor #14)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-podcast-ok",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "ok",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-podcast-email",
+              "leftValue": "={{ $json.contactEmail }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "podcast-email-if",
+      "name": "Filter Verified Host Emails",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [960, 300]
+    },
+    {
+      "parameters": {},
+      "id": "podcast-crm-ready",
+      "name": "Push Verified Guest Leads to CRM",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1220, 220]
+    },
+    {
+      "parameters": {},
+      "id": "podcast-no-email",
+      "name": "Skip Shows Without Email",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1220, 400]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [[{ "node": "Set Niche Keywords", "type": "main", "index": 0 }]]
+    },
+    "Set Niche Keywords": {
+      "main": [[{ "node": "Extract Podcast Host Leads (Actor #14)", "type": "main", "index": 0 }]]
+    },
+    "Extract Podcast Host Leads (Actor #14)": {
+      "main": [[{ "node": "Filter Verified Host Emails", "type": "main", "index": 0 }]]
+    },
+    "Filter Verified Host Emails": {
+      "main": [
+        [{ "node": "Push Verified Guest Leads to CRM", "type": "main", "index": 0 }],
+        [{ "node": "Skip Shows Without Email", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [{ "name": "vectordata-studio" }, { "name": "podcast-outreach" }]
+}

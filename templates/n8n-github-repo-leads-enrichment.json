@@ -1,0 +1,151 @@
+{
+  "name": "VectorData Studio: GitHub Repo Leads + Contact Enrichment",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "gh-manual-trigger",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/vectordata-studio~github-repo-lead-scraper/run-sync-get-dataset-items?maxTotalChargeUsd=1.0",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.APIFY_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ queries: [\"apify mcp\", \"ai agent typescript\"], maxReposPerQuery: 15, minStars: 50 }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "gh-fetch-repos",
+      "name": "Search GitHub Repo Leads (Actor #22)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-gh-ok",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "ok",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-gh-homepage",
+              "leftValue": "={{ $json.homepageUrl }}",
+              "rightValue": "https://",
+              "operator": {
+                "type": "string",
+                "operation": "startsWith"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "gh-filter-homepage",
+      "name": "Filter Repos With Homepage URL",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const repos = $input.all().map((i) => i.json);\nconst urls = [...new Set(repos.map((r) => r.homepageUrl).filter(Boolean))].slice(0, 20);\nif (urls.length === 0) return [];\nreturn [{ json: { urls, reposByUrl: Object.fromEntries(repos.map((r) => [r.homepageUrl, r])) } }];"
+      },
+      "id": "gh-collect-urls",
+      "name": "Collect Unique Homepage URLs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [980, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/vectordata-studio~website-contact-email-extractor/run-sync-get-dataset-items?maxTotalChargeUsd=1.5",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.APIFY_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ urls: $json.urls, maxPagesPerDomain: 2, maxConcurrency: 5 }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "gh-enrich-contacts",
+      "name": "Extract Founder/Company Emails (Actor #18)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1240, 220]
+    },
+    {
+      "parameters": {},
+      "id": "gh-crm-sync",
+      "name": "Push Enriched DevTools Leads to CRM",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1500, 220]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [[{ "node": "Search GitHub Repo Leads (Actor #22)", "type": "main", "index": 0 }]]
+    },
+    "Search GitHub Repo Leads (Actor #22)": {
+      "main": [[{ "node": "Filter Repos With Homepage URL", "type": "main", "index": 0 }]]
+    },
+    "Filter Repos With Homepage URL": {
+      "main": [[{ "node": "Collect Unique Homepage URLs", "type": "main", "index": 0 }], []]
+    },
+    "Collect Unique Homepage URLs": {
+      "main": [[{ "node": "Extract Founder/Company Emails (Actor #18)", "type": "main", "index": 0 }]]
+    },
+    "Extract Founder/Company Emails (Actor #18)": {
+      "main": [[{ "node": "Push Enriched DevTools Leads to CRM", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [{ "name": "vectordata-studio" }, { "name": "github-leads" }]
+}

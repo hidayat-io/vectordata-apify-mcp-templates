@@ -1,0 +1,131 @@
+{
+  "name": "VectorData Studio: 15-Min SaaS Outage Slack Monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "outage-15m-trigger",
+      "name": "Every 15 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/vectordata-studio~saas-status-outage-radar/run-sync-get-dataset-items?maxTotalChargeUsd=1.0",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.APIFY_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ services: [\"github\", \"cloudflare\", \"openai\", \"anthropic\", \"shopify\", \"vercel\", \"supabase\"], includeRecentIncidents: true, maxConcurrency: 7 }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "outage-check-http",
+      "name": "Check SaaS Status Pages (Actor #8)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-ok",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "ok",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-degraded",
+              "leftValue": "={{ $json.isDegraded }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "outage-degraded-if",
+      "name": "Filter isDegraded === true",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [740, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: `:rotating_light: *SaaS Outage Detected: ${$json.serviceName}* (${$json.indicator})\\n*Summary:* ${$json.alertSummary}\\n*Reliability Score:* ${$json.reliabilityScore}/100\\n*Degraded Components:* ${($json.degradedComponents || []).map(c => c.name).join(', ') || 'See status page'}\\n*Status Page:* ${$json.statusUrl}` }) }}",
+        "options": {}
+      },
+      "id": "outage-slack-alert",
+      "name": "Post Outage Alert to Slack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1020, 220]
+    }
+  ],
+  "connections": {
+    "Every 15 Minutes": {
+      "main": [[{ "node": "Check SaaS Status Pages (Actor #8)", "type": "main", "index": 0 }]]
+    },
+    "Check SaaS Status Pages (Actor #8)": {
+      "main": [[{ "node": "Filter isDegraded === true", "type": "main", "index": 0 }]]
+    },
+    "Filter isDegraded === true": {
+      "main": [[{ "node": "Post Outage Alert to Slack", "type": "main", "index": 0 }], []]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [{ "name": "vectordata-studio" }, { "name": "sre-monitoring" }]
+}

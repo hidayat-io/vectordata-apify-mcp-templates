@@ -1,0 +1,140 @@
+{
+  "name": "VectorData Studio: Apple App Store Competitor Pain Alerts",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "appstore-daily-trigger",
+      "name": "Daily 09:00 Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/vectordata-studio~apple-app-store-reviews-scraper/run-sync-get-dataset-items?maxTotalChargeUsd=1.0",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.APIFY_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ appIdsOrUrls: [\"389801252\"], country: \"us\", maxReviewsPerApp: 25, ratings: [1, 2], includeAppProfile: false }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "appstore-fetch-reviews",
+      "name": "Fetch App Store 1-2 Star Reviews (Actor #11)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-review-type",
+              "leftValue": "={{ $json.recordType }}",
+              "rightValue": "review",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-status-ok",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "ok",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-pain-tags",
+              "leftValue": "={{ ($json.painTags || []).length }}",
+              "rightValue": 1,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "appstore-pain-if",
+      "name": "Filter Tagged Pain Reviews",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [760, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: `*[App Store Pain Alert]* ${$json.appName} (${$json.rating}★ | v${$json.version || 'N/A'})\\n*Pain Tags:* ${($json.painTags || []).join(', ')}\\n*Title:* ${$json.reviewTitle}\\n> ${$json.content}` }) }}",
+        "options": {}
+      },
+      "id": "appstore-slack-alert",
+      "name": "Post Pain Review to Slack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1040, 220]
+    }
+  ],
+  "connections": {
+    "Daily 09:00 Schedule": {
+      "main": [[{ "node": "Fetch App Store 1-2 Star Reviews (Actor #11)", "type": "main", "index": 0 }]]
+    },
+    "Fetch App Store 1-2 Star Reviews (Actor #11)": {
+      "main": [[{ "node": "Filter Tagged Pain Reviews", "type": "main", "index": 0 }]]
+    },
+    "Filter Tagged Pain Reviews": {
+      "main": [[{ "node": "Post Pain Review to Slack", "type": "main", "index": 0 }], []]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [{ "name": "vectordata-studio" }, { "name": "app-store" }]
+}

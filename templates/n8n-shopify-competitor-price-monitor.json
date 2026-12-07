@@ -1,0 +1,140 @@
+{
+  "name": "VectorData Studio: Shopify Competitor Price & Discount Monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 6
+            }
+          ]
+        }
+      },
+      "id": "shopify-price-schedule",
+      "name": "Daily 06:00 Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/vectordata-studio~shopify-products-store-scraper/run-sync-get-dataset-items?maxTotalChargeUsd=1.5",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.APIFY_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ storeUrls: [\"https://www.allbirds.com\"], maxProductsPerStore: 100, includeUnavailable: false }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "shopify-products-http",
+      "name": "Scrape Shopify Products (Actor #13)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-prod-ok",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "ok",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-prod-type",
+              "leftValue": "={{ $json.recordType }}",
+              "rightValue": "product",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-discount",
+              "leftValue": "={{ $json.maxDiscountPercent }}",
+              "rightValue": 15,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "shopify-discount-if",
+      "name": "Filter Discounts >= 15%",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [740, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: `*[Competitor Promo Alert]* ${$json.storeDomain}: *${$json.productName}* is *${$json.maxDiscountPercent}% OFF* ($${$json.minPrice} vs $${$json.compareAtPrice}) | In Stock Variants: ${$json.availableVariantsCount}\\n${$json.productUrl}` }) }}",
+        "options": {}
+      },
+      "id": "shopify-price-slack",
+      "name": "Post Price Drop Alert to Slack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1020, 220]
+    }
+  ],
+  "connections": {
+    "Daily 06:00 Schedule": {
+      "main": [[{ "node": "Scrape Shopify Products (Actor #13)", "type": "main", "index": 0 }]]
+    },
+    "Scrape Shopify Products (Actor #13)": {
+      "main": [[{ "node": "Filter Discounts >= 15%", "type": "main", "index": 0 }]]
+    },
+    "Filter Discounts >= 15%": {
+      "main": [[{ "node": "Post Price Drop Alert to Slack", "type": "main", "index": 0 }], []]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [{ "name": "vectordata-studio" }, { "name": "shopify-pricing" }]
+}

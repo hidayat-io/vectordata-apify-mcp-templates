@@ -1,0 +1,174 @@
+{
+  "name": "VectorData Studio: Sitemap Extractor to RAG Markdown Sync Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtHour": 4
+            }
+          ]
+        }
+      },
+      "id": "sitemap-rag-schedule",
+      "name": "Weekly Sitemap Sync Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/vectordata-studio~sitemap-url-extractor/run-sync-get-dataset-items?maxTotalChargeUsd=1.0",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.APIFY_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ targets: [\"https://vercel.com\"], maxUrlsPerTarget: 50, maxChildSitemaps: 10, includeRegex: \"/docs/|/blog/\" }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "sitemap-extract-http",
+      "name": "Extract Sitemap URLs (Actor #20)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const urls = [];\nconst seen = new Set();\nfor (const item of $input.all()) {\n  const row = item.json;\n  if (row.status !== 'ok' || !Array.isArray(row.urls)) continue;\n  for (const entry of row.urls) {\n    const loc = typeof entry === 'string' ? entry : entry?.loc;\n    if (loc && !seen.has(loc)) {\n      seen.add(loc);\n      urls.push(loc);\n    }\n    if (urls.length >= 50) break;\n  }\n  if (urls.length >= 50) break;\n}\nif (urls.length === 0) return [];\nreturn [{ json: { startUrls: urls } }];"
+      },
+      "id": "sitemap-map-urls",
+      "name": "Map Discovered URLs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/vectordata-studio~website-to-llm-markdown-crawler/run-sync-get-dataset-items?maxTotalChargeUsd=2.0",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.APIFY_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ startUrls: $json.startUrls, discoverSitemap: false, maxPages: 50, stripNavigation: true }) }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "sitemap-crawl-markdown",
+      "name": "Crawl URLs to LLM Markdown (Actor #15)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [940, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-md-ok",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "ok",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-md-words",
+              "leftValue": "={{ $json.wordCount }}",
+              "rightValue": 50,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "sitemap-filter-md",
+      "name": "Filter Valid Markdown Pages",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1180, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const chunks = [];\nconst maxLen = 1500;\nfor (const item of $input.all()) {\n  const doc = item.json;\n  const text = String(doc.markdown || '');\n  for (let i = 0, idx = 0; i < text.length; i += maxLen, idx += 1) {\n    chunks.push({\n      json: {\n        url: doc.url,\n        domain: doc.domain,\n        pageTitle: doc.pageTitle,\n        contentHash: doc.contentHash,\n        estimatedTokens: doc.estimatedTokens,\n        chunkIndex: idx,\n        chunkText: text.slice(i, i + maxLen)\n      }\n    });\n  }\n}\nreturn chunks;"
+      },
+      "id": "sitemap-chunk-hash",
+      "name": "Chunk Markdown with SHA-256 Hash",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1420, 220]
+    },
+    {
+      "parameters": {},
+      "id": "sitemap-vector-sync",
+      "name": "Upsert Chunks to Vector DB (Qdrant / Pinecone)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1680, 220]
+    }
+  ],
+  "connections": {
+    "Weekly Sitemap Sync Schedule": {
+      "main": [[{ "node": "Extract Sitemap URLs (Actor #20)", "type": "main", "index": 0 }]]
+    },
+    "Extract Sitemap URLs (Actor #20)": {
+      "main": [[{ "node": "Map Discovered URLs", "type": "main", "index": 0 }]]
+    },
+    "Map Discovered URLs": {
+      "main": [[{ "node": "Crawl URLs to LLM Markdown (Actor #15)", "type": "main", "index": 0 }]]
+    },
+    "Crawl URLs to LLM Markdown (Actor #15)": {
+      "main": [[{ "node": "Filter Valid Markdown Pages", "type": "main", "index": 0 }]]
+    },
+    "Filter Valid Markdown Pages": {
+      "main": [[{ "node": "Chunk Markdown with SHA-256 Hash", "type": "main", "index": 0 }], []]
+    },
+    "Chunk Markdown with SHA-256 Hash": {
+      "main": [[{ "node": "Upsert Chunks to Vector DB (Qdrant / Pinecone)", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [{ "name": "vectordata-studio" }, { "name": "rag-sync" }]
+}

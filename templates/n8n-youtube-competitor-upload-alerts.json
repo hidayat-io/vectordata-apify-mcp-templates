@@ -1,0 +1,130 @@
+{
+  "name": "VectorData Studio: YouTube Competitor Upload Alerts",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      },
+      "id": "yt-6h-trigger",
+      "name": "Every 6 Hours Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/vectordata-studio~youtube-channel-rss-monitor/run-sync-get-dataset-items?maxTotalChargeUsd=1.0",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.APIFY_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channels: [\"UC_x5XG1OV2P6uZZ5FSM9Ttw\", \"@GoogleDevelopers\"], maxVideosPerChannel: 5, includeChannelProfile: false }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "yt-fetch-rss",
+      "name": "Fetch YouTube Channel RSS (Actor #19)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-yt-video",
+              "leftValue": "={{ $json.recordType }}",
+              "rightValue": "video",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-yt-ok",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "ok",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "yt-filter-if",
+      "name": "Filter Valid Video Uploads",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [740, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: `:tv: *New YouTube Upload: ${$json.channelName || $json.channelId}*\\n*Title:* ${$json.videoHeadline}\\n*Views:* ${$json.viewsCount ?? 0} | *Likes:* ${$json.likesCount ?? 0} | *Published:* ${$json.publishedAt || 'Recent'}\\n${$json.videoUrl}` }) }}",
+        "options": {}
+      },
+      "id": "yt-slack-alert",
+      "name": "Send Upload Alert to Slack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1020, 220]
+    }
+  ],
+  "connections": {
+    "Every 6 Hours Schedule": {
+      "main": [[{ "node": "Fetch YouTube Channel RSS (Actor #19)", "type": "main", "index": 0 }]]
+    },
+    "Fetch YouTube Channel RSS (Actor #19)": {
+      "main": [[{ "node": "Filter Valid Video Uploads", "type": "main", "index": 0 }]]
+    },
+    "Filter Valid Video Uploads": {
+      "main": [[{ "node": "Send Upload Alert to Slack", "type": "main", "index": 0 }], []]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [{ "name": "vectordata-studio" }, { "name": "youtube-monitor" }]
+}

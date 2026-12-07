@@ -1,0 +1,128 @@
+{
+  "name": "VectorData Studio: Wikipedia RAG Knowledge Base Sync",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtHour": 2
+            }
+          ]
+        }
+      },
+      "id": "wiki-weekly-trigger",
+      "name": "Weekly Knowledge Sync Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/vectordata-studio~wikipedia-rag-knowledge-scraper/run-sync-get-dataset-items?maxTotalChargeUsd=1.5",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.APIFY_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ targets: [\"Model Context Protocol\", \"Retrieval-augmented generation\", \"Large language model\"], language: \"en\", chunkSizeChars: 1200, includeFullText: false }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "wiki-fetch-articles",
+      "name": "Fetch Wikipedia RAG Chunks (Actor #25)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-wiki-ok",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "ok",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-wiki-chunks",
+              "leftValue": "={{ $json.chunkCount }}",
+              "rightValue": 1,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "wiki-filter-if",
+      "name": "Filter Valid RAG Articles",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [740, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = [];\nfor (const item of $input.all()) {\n  const art = item.json;\n  const chunks = Array.isArray(art.chunks) ? art.chunks : [];\n  chunks.forEach((chunkText, idx) => {\n    rows.push({\n      json: {\n        pageId: art.pageId,\n        pageTitle: art.pageTitle,\n        language: art.language,\n        canonicalUrl: art.canonicalUrl,\n        categories: art.categories || [],\n        chunkIndex: idx,\n        chunkText\n      }\n    });\n  });\n}\nreturn rows;"
+      },
+      "id": "wiki-flatten-chunks",
+      "name": "Flatten Chunks With Citation Metadata",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1000, 220]
+    },
+    {
+      "parameters": {},
+      "id": "wiki-vector-upsert",
+      "name": "Upsert Wikipedia Chunks to Vector DB",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1260, 220]
+    }
+  ],
+  "connections": {
+    "Weekly Knowledge Sync Schedule": {
+      "main": [[{ "node": "Fetch Wikipedia RAG Chunks (Actor #25)", "type": "main", "index": 0 }]]
+    },
+    "Fetch Wikipedia RAG Chunks (Actor #25)": {
+      "main": [[{ "node": "Filter Valid RAG Articles", "type": "main", "index": 0 }]]
+    },
+    "Filter Valid RAG Articles": {
+      "main": [[{ "node": "Flatten Chunks With Citation Metadata", "type": "main", "index": 0 }], []]
+    },
+    "Flatten Chunks With Citation Metadata": {
+      "main": [[{ "node": "Upsert Wikipedia Chunks to Vector DB", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [{ "name": "vectordata-studio" }, { "name": "wikipedia-rag" }]
+}

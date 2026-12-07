@@ -1,0 +1,122 @@
+{
+  "name": "VectorData Studio: Daily SEC EDGAR 10-K & 10-Q Filing Alerts",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 17
+            }
+          ]
+        }
+      },
+      "id": "sec-daily-trigger",
+      "name": "Daily 17:00 Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/vectordata-studio~sec-edgar-filings-scraper/run-sync-get-dataset-items?maxTotalChargeUsd=1.0",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.APIFY_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tickers: [\"AAPL\", \"MSFT\", \"NVDA\"], formTypes: [\"10-K\", \"10-Q\"], maxFilingsPerTicker: 5 }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "sec-fetch-filings",
+      "name": "Fetch SEC EDGAR Filings (Actor #23)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-sec-ok",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "ok",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "sec-filter-if",
+      "name": "Filter Valid SEC Filings",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [740, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: `*[SEC EDGAR Filing]* ${$json.ticker} (${$json.companyName}) — *Form ${$json.formType}*\\n*Filed:* ${$json.filingDate} | *Report Period:* ${$json.reportDate || 'N/A'}\\n*Document:* ${$json.filingUrl}` }) }}",
+        "options": {}
+      },
+      "id": "sec-slack-alert",
+      "name": "Post Filing Alert to Slack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1020, 220]
+    }
+  ],
+  "connections": {
+    "Daily 17:00 Schedule": {
+      "main": [[{ "node": "Fetch SEC EDGAR Filings (Actor #23)", "type": "main", "index": 0 }]]
+    },
+    "Fetch SEC EDGAR Filings (Actor #23)": {
+      "main": [[{ "node": "Filter Valid SEC Filings", "type": "main", "index": 0 }]]
+    },
+    "Filter Valid SEC Filings": {
+      "main": [[{ "node": "Post Filing Alert to Slack", "type": "main", "index": 0 }], []]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [{ "name": "vectordata-studio" }, { "name": "sec-edgar" }]
+}
